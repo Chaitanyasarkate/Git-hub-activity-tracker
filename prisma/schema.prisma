@@ -1,0 +1,25 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model SearchHistory {
+  id             String   @id @default(cuid())
+  username       String   @unique
+  avatarUrl      String?
+  totalCommits   Int      @default(0)
+  openPrs        Int      @default(0)
+  starredRepos   Int      @default(0)
+  activeRepos    Int      @default(0)
+  eventCount     Int      @default(0)
+  searchCount    Int      @default(1)
+  lastSearchedAt DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([lastSearchedAt(sort: Desc)])
+}
