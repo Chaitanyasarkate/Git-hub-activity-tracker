@@ -15,6 +15,12 @@ import { QuickStats } from "@/components/QuickStats";
 import { RateLimitIndicator } from "@/components/RateLimitIndicator";
 import { SearchBar } from "@/components/SearchBar";
 import { SearchHistory } from "@/components/SearchHistory";
+import {
+  loadLocalHistory,
+  mergeHistoryLists,
+  saveLocalHistory,
+  upsertHistoryFromResponse,
+} from "@/lib/utils/history-storage";
 
 interface DashboardProps {
   initialHistory: SearchHistoryItem[];
@@ -37,12 +43,25 @@ export function Dashboard({
     null
   );
 
+  useEffect(() => {
+    const localItems = loadLocalHistory();
+    if (localItems.length > 0) {
+      setHistory((prev) => mergeHistoryLists(prev, localItems));
+    }
+  }, []);
+
   const refreshHistory = useCallback(async () => {
     try {
       const res = await fetch("/api/history", { cache: "no-store" });
       if (res.ok) {
         const json = (await res.json()) as { history: SearchHistoryItem[] };
-        setHistory(json.history);
+        if (json.history.length > 0) {
+          setHistory((prev) => {
+            const merged = mergeHistoryLists(json.history, prev);
+            saveLocalHistory(merged);
+            return merged;
+          });
+        }
       }
     } catch {
       // Non-critical
@@ -93,6 +112,12 @@ export function Dashboard({
           setLatestRateLimit(json.rateLimit);
         }
 
+        setHistory((prev) => {
+          const updated = upsertHistoryFromResponse(prev, json);
+          saveLocalHistory(updated);
+          return updated;
+        });
+
         if (typeof window !== "undefined") {
           const nextUrl = new URL(window.location.href);
           nextUrl.searchParams.set("user", json.username);
@@ -120,26 +145,30 @@ export function Dashboard({
   }, [initialUsername, fetchActivity]);
 
   const handleDeleteHistoryItem = async (target: string) => {
-    try {
-      const res = await fetch(
-        `/api/history?username=${encodeURIComponent(target)}`,
-        { method: "DELETE" }
+    const normalized = target.toLowerCase();
+    setHistory((prev) => {
+      const next = prev.filter(
+        (item) => item.username.toLowerCase() !== normalized
       );
-      if (res.ok) {
-        const json = (await res.json()) as { history: SearchHistoryItem[] };
-        setHistory(json.history);
-      }
+      saveLocalHistory(next);
+      return next;
+    });
+
+    try {
+      await fetch(`/api/history?username=${encodeURIComponent(target)}`, {
+        method: "DELETE",
+      });
     } catch {
       // Ignore
     }
   };
 
   const handleClearHistory = async () => {
+    setHistory([]);
+    saveLocalHistory([]);
+
     try {
-      const res = await fetch("/api/history", { method: "DELETE" });
-      if (res.ok) {
-        setHistory([]);
-      }
+      await fetch("/api/history", { method: "DELETE" });
     } catch {
       // Ignore
     }
